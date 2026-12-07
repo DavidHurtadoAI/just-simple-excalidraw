@@ -78,9 +78,10 @@ const mocks = {
     export async function loadFromBlob(blob) {
       return JSON.parse(await blob.text());
     }
-    export async function exportToBlob(options) {
+    export const getNonDeletedElements = elements => elements.filter(element => !element.isDeleted);
+    export async function exportScene(options) {
       await globalThis.__delayImageExport;
-      return new Blob([JSON.stringify(options)], { type: options.mimeType });
+      return new Blob([JSON.stringify(options)], { type: "image/png" });
     }
   `
 };
@@ -89,7 +90,7 @@ const mockedModules = new Set(Object.keys(mocks));
 const bundle = await build({
   absWorkingDir: projectDirectory,
   entryPoints: [resolve(projectDirectory, "main.ts")],
-  banner: { js: "let __JSE_APPLY_CUSTOM_FONT__ = () => {};" }, bundle: true,
+  bundle: true,
   format: "esm",
   platform: "node",
   write: false,
@@ -122,7 +123,7 @@ const writes = [];
 const delayedReads = new Map();
 const images = new Map();
 
-globalThis.document = { body: { classList: { contains: () => false } } };
+globalThis.activeDocument = { body: { classList: { contains: () => false } } };
 globalThis.window = globalThis;
 globalThis.MutationObserver = class {
   observe() {}
@@ -278,7 +279,10 @@ view.file = image;
 await view.onLoadFile(image);
 const imageCanvas = globalThis.__renderedCanvases.at(-1);
 const saveButton = globalThis.__testContentEl.saveButton;
-imageCanvas.excalidrawAPI({
+assert.equal(imageCanvas.onPaste({}, null), true, "Allow the editor to handle plain text and Mermaid.");
+assert.equal(imageCanvas.onPaste({}, { clipboardData: { files: [{ type: "image/png", size: 1024 }] } }), true);
+assert.equal(imageCanvas.onPaste({}, { clipboardData: { files: [{ type: "image/png", size: 10 * 1024 * 1024 + 1 }] } }), false);
+imageCanvas.onExcalidrawAPI({
   getSceneElements: () => [{ id: "edited-image", type: "rectangle" }],
   getAppState: () => ({ viewBackgroundColor: "#ffffff" }),
   getFiles: () => ({})
@@ -288,9 +292,9 @@ assert.equal(images.get(image.path), initialImage);
 saveButton.click();
 await view.imageSave;
 const savedImage = JSON.parse(new TextDecoder().decode(images.get(image.path)));
-assert.equal(savedImage.elements[0].id, "edited-image");
-assert.equal(savedImage.appState.exportEmbedScene, true);
-assert.equal(savedImage.mimeType, "image/png");
+assert.equal(savedImage.data.elements[0].id, "edited-image");
+assert.equal(savedImage.config.embedScene, true);
+assert.equal(savedImage.type, "png");
 
 let finishExport;
 globalThis.__delayImageExport = new Promise(resolve => { finishExport = resolve; });

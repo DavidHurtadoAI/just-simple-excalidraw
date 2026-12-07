@@ -57,16 +57,10 @@ async function renderScene(library: Library, scene: StoredScene, dark: boolean):
   // preview local even when someone has manually edited or imported the JSON.
   const files = Object.fromEntries(Object.entries(scene.files ?? {}).filter(([, file]) =>
     /^data:image\/(?:png|jpeg|gif|webp|avif|svg\+xml);base64,/i.test(file.dataURL)));
-  const svg = await library.exportToSvg({
-    elements,
-    appState: {
-      viewBackgroundColor: scene.appState?.viewBackgroundColor ?? "#ffffff",
-      exportBackground: false,
-      exportEmbedScene: false,
-      exportWithDarkMode: dark
-    },
-    files,
-    renderEmbeddables: false
+  const svg = await library.exportScene({
+    type: "svg",
+    data: { elements, files },
+    config: { canvasBackgroundColor: false, theme: dark ? "dark" : "light", renderEmbeddables: false }
   });
   const width = Number(svg.getAttribute("width"));
   const height = Number(svg.getAttribute("height"));

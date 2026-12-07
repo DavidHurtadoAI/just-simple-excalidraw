@@ -1,6 +1,6 @@
 {
   "name": "just-simple-excalidraw",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "private": true,
   "description": "A fully local Excalidraw editor for Obsidian.",
   "author": "David Hurtado",
@@ -17,7 +17,7 @@
     "check": "npm test && npm run build && node scripts/test-custom-font.mjs && npm run audit:release"
   },
   "dependencies": {
-    "@excalidraw/excalidraw": "0.18.1",
+    "@excalidraw/excalidraw": "0.18.0-4ad1c82",
     "react": "18.3.1",
     "react-dom": "18.3.1"
   },

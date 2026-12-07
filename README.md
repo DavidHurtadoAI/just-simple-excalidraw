@@ -46,7 +46,10 @@ supports the people building Excalidraw.
 - Creates and opens native `.excalidraw` drawings from the command palette or
   the ribbon.
 - Runs on Obsidian desktop, phones, and tablets.
-- Uses the official Excalidraw editor with its standard drawing tools.
+- Uses the official Excalidraw editor with sticky notes, a minimap and improved
+  navigation for flowcharts.
+- Converts Mermaid text into Excalidraw drawings locally using the official
+  Mermaid converter.
 - Saves automatically after a short pause and writes images into the drawing as
   embedded data, so a drawing stays self-contained.
 - Stops autosave if its file changes outside the open editor, avoiding silent
@@ -54,40 +57,36 @@ supports the people building Excalidraw.
 - Reports malformed drawings without changing the original file.
 - Follows Obsidian's light and dark theme.
 
-It deliberately does **not** add OCR, AI, collaboration,
-cloud sync, a drawing library, an account, or an export workflow. Those are
-valuable features in other tools; they are outside this plugin's purpose. The
-lean build also excludes Mermaid-to-Excalidraw conversion, web embeds, and the
-related heavy dependency tree.
+The plugin focuses on a local drawing workflow in Obsidian.
 
-## Lean build and Obsidian Sync
+## Obsidian Sync and plugin size
 
-Community Plugins installs `main.js`, `manifest.json`, and `styles.css` from a
-GitHub release. Since Obsidian Sync Standard cannot sync a plugin file larger
-than 5 MB, this plugin keeps its release `main.js` below that limit.
+Version 0.1.14 bundles Excalidraw's `0.18.0-4ad1c82` prerelease and Mermaid
+converter 3.6.0 in a ~7.5 MB `main.js`. The per-file limit is 5 MB on Obsidian
+Sync Standard and 200 MB on Obsidian Sync Plus.
+[Obsidian Sync plans and limits](https://obsidian.md/help/sync/plans)
 
-That constraint is intentional: Just Simple Excalidraw ships a focused editor,
-not every optional Excalidraw subsystem. It includes one embedded Excalifont
-subset covering Latin characters, including Spanish accents. Other scripts and
-the optional Excalidraw font variants fall back to fonts available on the local
-system. No font or code is downloaded at runtime.
+If you use **Obsidian Sync Standard**, install or update the plugin on each
+device. Use Community plugins where available or follow the manual installation
+steps below. For **Obsidian Sync Plus**, the bundle fits within the file limit.
+Syncing community plugins is an opt-in setting on each device.
+[Obsidian Sync settings](https://obsidian.md/help/sync/settings)
 
-### What this trade-off means
+Drawings sync separately from the plugin. In Obsidian Sync, enable "Sync all
+other types" for `.excalidraw` files. Each drawing is subject to your plan's
+per-file limit, including any images embedded in that file.
+[Selective syncing](https://obsidian.md/help/sync/settings)
 
-To remain small, local, and Sync-friendly, the plugin does not include
-Mermaid-to-Excalidraw conversion, online collaboration, cloud services, an
-account, a library, advanced integrations, or the full set of optional fonts.
-It is intended for focused, offline drawing inside a vault. If those advanced
-capabilities matter to your workflow, use
-[Excalidraw+](https://plus.excalidraw.com/): it provides the online service
-layer and helps fund ongoing Excalidraw development.
+The editor and converter run offline after installation. The bundle includes
+one Excalifont subset covering Latin characters, including Spanish accents.
+Other scripts and optional font variants use fonts available on the device.
 
 ## Privacy and permissions
 
 Just Simple Excalidraw is local-first by design.
 
-- **Network:** it makes no runtime network requests. Its one bundled Latin font
-  subset and all editor code are included in the release.
+- **Network**. Drawing and Mermaid conversion run locally. The editor,
+  converter and Latin font are included in the release.
 - **Vault files:** it reads the `.excalidraw` files you open or embed and writes
   drawings you create or edit. Drawing previews are generated in memory.
 - **Clipboard:** standard copy and paste actions, including pasting an image,
@@ -106,8 +105,8 @@ Just Simple Excalidraw is local-first by design.
 
 ### Community Plugins
 
-Once accepted into the Obsidian Community directory, install it from
-**Settings → Community plugins** and enable it.
+Find **Just Simple Excalidraw** under **Settings → Community plugins**.
+Install and enable it on each device where you use the plugin.
 
 ### Manual installation
 
@@ -125,6 +124,15 @@ Then enable **Just Simple Excalidraw** in Obsidian.
 Run **Create new Excalidraw drawing** from the command palette, or use the
 pencil ruler icon in the ribbon. The new file is created in the vault root
 using a timestamped `Drawing YYYY-MM-DD HH.MM.SS.excalidraw` name.
+
+### Import a Mermaid diagram
+
+Open a drawing and choose **More tools → Mermaid to Excalidraw**. Paste your
+Mermaid source, review the preview and select **Insert**. You can also paste
+Mermaid source directly onto the canvas. Flowcharts, sequence diagrams, class
+diagrams, and other supported types convert to editable shapes and text.
+Other supported diagram types import as images.
+[Supported Mermaid diagrams](https://plus.excalidraw.com/docs/mermaid-to-excalidraw/supported-diagrams)
 
 ### Edit an exported SVG or PNG
 
@@ -168,10 +176,9 @@ npm ci
 npm run check
 ```
 
-`npm run check` type-checks the plugin, makes a production bundle without
-Mermaid, embeds the Latin font subset, installs the built plugin into the local
-development vault, and verifies both offline operation and the 5 MB Sync
-Standard file limit.
+`npm run check` runs the regression checks, builds the editor with Mermaid
+and the bundled Latin font, and audits the release files in `dist`. The audit
+reports the bundle size and flags files too large for Obsidian Sync Standard.
 
 For an editable development build:
 
@@ -187,9 +194,9 @@ Create a Git tag that exactly matches `manifest.json`'s version (for example,
 
 ## License and acknowledgements
 
-This project is licensed under the [MIT License](LICENSE). It bundles
-Excalidraw, React, and their production dependencies under their respective
-licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+This project is licensed under the [MIT License](LICENSE).
+[Third-party notices](THIRD_PARTY_NOTICES.md) lists the bundled software and
+font licenses. Their full notices are also part of the installed `main.js`.
 
 Excalidraw is an independent open-source project. This plugin is not affiliated
 with or endorsed by Excalidraw.
@@ -198,4 +205,7 @@ with or endorsed by Excalidraw.
 
 Place a WOFF2, WOFF, TTF or OTF file (up to 2 MB) inside the vault. In **Settings → Just Simple Excalidraw → Custom handwriting font**, enter its vault-relative path, such as `Fonts/My font.woff2`, then restart Obsidian. It replaces the Excalifont handwriting face in existing and new text using that face. Clear the setting and restart to restore the bundled font. Missing, invalid or oversized fonts fall back to Excalifont with a notice.
 
-The font is loaded locally; no system paths or remote URLs are accepted. It is not embedded in each drawing: other devices need the font file and the same setting. Drawings remain standard Excalidraw JSON. Changing fonts can change text metrics, so keep settings consistent across devices. The release still bundles a single Latin fallback and remains below 5 MB.
+The plugin loads the font from the vault. To see the same font on another
+device, use the same file and setting there. Drawings use standard Excalidraw
+JSON and keep the built-in Excalifont family ID. Changing fonts can change
+text metrics, so keep settings consistent across devices.

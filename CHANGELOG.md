@@ -2,6 +2,20 @@
 
 All notable changes to this project are documented here.
 
+## 0.1.14 - 2026-12-07
+
+- Update the official editor to `0.18.0-4ad1c82`, with sticky notes, a minimap,
+  and improved flowchart navigation.
+- Import Mermaid locally from the toolbar or the clipboard using Excalidraw's
+  official converter, version 3.6.0 with Pele.
+- Adapt drawing previews and editable PNG and SVG saving to the new export API.
+  Existing drawings keep their native format, including the handwriting font
+  setting.
+- Document installation on each device when using Obsidian Sync Standard.
+  The editor and converter bundled in `main.js` exceed its 5 MB per-file limit.
+- Include third-party license texts in the installed bundle and make the
+  handwriting font setting available through Obsidian settings search.
+
 ## 0.1.13 - 2026-11-21
 
 - Open `.excalidraw.svg` and `.excalidraw.png` files with embedded scenes from the file context menu.

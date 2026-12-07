@@ -1,7 +1,7 @@
 # Contributing
 
 Issues and small, focused pull requests are welcome. Please describe the user
-impact, keep the plugin fully local-first, and run `pnpm run check` before
+impact, keep the plugin fully local-first, and run `npm run check` before
 submitting a change.
 
 Do not add telemetry, remote asset loading, automatic downloads, or a feature

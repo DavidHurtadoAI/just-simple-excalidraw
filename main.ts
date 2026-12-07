@@ -1,11 +1,9 @@
-import { FileView, Notice, Plugin, PluginSettingTab, Setting, TFile, WorkspaceLeaf, arrayBufferToBase64, normalizePath } from "obsidian";
+import { FileView, Notice, Plugin, PluginSettingTab, TFile, WorkspaceLeaf, arrayBufferToBase64, normalizePath, type SettingDefinitionItem } from "obsidian";
 import { createElement, useEffect, useState, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { fontMime, setCustomFont } from "./src/custom-font";
 import { registerDrawingPreviews } from "./src/drawing-preview";
 import { editableImageMime, exportEditableImage, requireEmbeddedFiles, type EditableImage } from "./src/editable-image";
-// Initialize the library only after reading the optional vault font. Its font
-// registry captures asset URIs on first initialization.
 let drawingLibrary: typeof import("@excalidraw/excalidraw");
 const THEME = { LIGHT: 'light', DARK: 'dark' } as const;
 import type {
@@ -71,21 +69,22 @@ function formatDrawingName(now: Date): string {
   return `Drawing ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}.${pad(now.getMinutes())}.${pad(now.getSeconds())}`;
 }
 
-function ExcalidrawCanvas({ initialData, ...props }: ExcalidrawCanvasProps) {
+function ExcalidrawCanvas({ initialData, ownerDocument = activeDocument, ...props }: ExcalidrawCanvasProps) {
   const [theme, setTheme] = useState<typeof THEME.LIGHT | typeof THEME.DARK>(() =>
-    document.body.classList.contains("theme-dark") ? THEME.DARK : THEME.LIGHT
+    ownerDocument.body.classList.contains("theme-dark") ? THEME.DARK : THEME.LIGHT
   );
 
   useEffect(() => {
-    const updateTheme = (): void => setTheme(document.body.classList.contains("theme-dark") ? THEME.DARK : THEME.LIGHT);
+    const updateTheme = (): void => setTheme(ownerDocument.body.classList.contains("theme-dark") ? THEME.DARK : THEME.LIGHT);
     updateTheme();
     const observer = new MutationObserver(updateTheme);
-    observer.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    observer.observe(ownerDocument.body, { attributes: true, attributeFilter: ["class"] });
     return () => observer.disconnect();
-  }, []);
+  }, [ownerDocument]);
 
   return createElement(drawingLibrary.Excalidraw, {
     initialData,
+    ownerDocument,
     theme,
     detectScroll: false,
     handleKeyboardGlobally: false,
@@ -122,7 +121,7 @@ export default class JustSimpleExcalidrawPlugin extends Plugin {
   async onload(): Promise<void> {
     const saved: unknown = await this.loadData();
     this.fontPath = isRecord(saved) && typeof saved.fontPath === 'string' ? saved.fontPath : '';
-    setCustomFont(undefined);
+    drawingLibrary = await import("@excalidraw/excalidraw");
     if (this.fontPath) {
       try {
         const path = normalizePath(this.fontPath.trim());
@@ -133,17 +132,18 @@ export default class JustSimpleExcalidrawPlugin extends Plugin {
         if (stat?.type !== 'file' || stat.size > 2 * 1024 * 1024) throw new Error('Custom font not found in this vault, or larger than 2 MB.');
         const bytes = await this.app.vault.adapter.readBinary(path);
         const mime = fontMime(path, bytes);
-        // A matching header is insufficient: let the browser validate the full
-        // font before replacing the bundled face. Reuse the loaded face so the
-        // native font cache cannot render the first frame with a fallback.
-        const face = await new FontFace('Excalifont', bytes, { unicodeRange: 'U+0-10FFFF' }).load();
-        setCustomFont(`data:${mime};base64,${arrayBufferToBase64(bytes)}`, face);
+        const restoreFont = await setCustomFont(
+          drawingLibrary.Fonts.registered,
+          drawingLibrary.FONT_FAMILY.Excalifont,
+          `data:${mime};base64,${arrayBufferToBase64(bytes)}`,
+          activeDocument.fonts
+        );
+        this.register(restoreFont);
       } catch (error) {
         this.fontError = error instanceof Error ? error.message : String(error);
         new Notice(`Custom font could not be loaded; using Excalifont. ${this.fontError}`);
       }
     }
-    drawingLibrary = await import("@excalidraw/excalidraw");
     this.addSettingTab(new ExcalidrawFontSettings(this.app, this));
     this.registerView(VIEW_TYPE_EXCALIDRAW, (leaf) => new ExcalidrawView(leaf, this));
     this.registerExtensions(["excalidraw"], VIEW_TYPE_EXCALIDRAW);
@@ -223,16 +223,24 @@ export default class JustSimpleExcalidrawPlugin extends Plugin {
 class ExcalidrawFontSettings extends PluginSettingTab {
   constructor(app: Plugin['app'], private readonly plugin: JustSimpleExcalidrawPlugin) { super(app, plugin); }
 
-  display(): void {
-    this.containerEl.empty();
-    new Setting(this.containerEl)
-      .setName('Custom handwriting font')
-      .setDesc('Optional path to a WOFF2, WOFF, TTF or OTF file in this vault (up to 2 MB). Replaces Excalifont. Restart Obsidian after changing it. Leave empty to restore Excalifont. Other users need the same font setting.')
-      .addText(text => text.setPlaceholder('Fonts/My font.woff2').setValue(this.plugin.fontPath).onChange(async value => {
-        this.plugin.fontPath = value.trim();
-        const saved: unknown = await this.plugin.loadData();
-        await this.plugin.saveData({ ...(isRecord(saved) ? saved : {}), fontPath: this.plugin.fontPath });
-      }));
+  getSettingDefinitions(): SettingDefinitionItem[] {
+    return [{
+      name: "Custom handwriting font",
+      desc: "Optional path to a WOFF2, WOFF, TTF or OTF file in this vault (up to 2 MB). Replaces Excalifont. Restart Obsidian after changing it. Leave empty to restore Excalifont. Other users need the same font setting.",
+      control: { type: "text", key: "fontPath", placeholder: "Fonts/My font.woff2" }
+    }];
+  }
+
+  getControlValue(key: string): unknown {
+    if (key === "fontPath") return this.plugin.fontPath;
+    return undefined;
+  }
+
+  async setControlValue(key: string, value: unknown): Promise<void> {
+    if (key !== "fontPath" || typeof value !== "string") return;
+    this.plugin.fontPath = value.trim();
+    const saved: unknown = await this.plugin.loadData();
+    await this.plugin.saveData({ ...(isRecord(saved) ? saved : {}), fontPath: this.plugin.fontPath });
   }
 }
 
@@ -364,7 +372,7 @@ class ExcalidrawView extends FileView {
 
   private renderCanvas(file: TFile, scene: StoredScene, image: EditableImage | null, loadGeneration: number): void {
     let container = this.contentEl;
-    let onApiReady: ExcalidrawCanvasProps["excalidrawAPI"];
+    let onApiReady: ExcalidrawCanvasProps["onExcalidrawAPI"];
     if (image) {
       const editor = container.createDiv({ cls: "jse-image-editor" });
       const toolbar = editor.createDiv({ cls: "jse-image-toolbar" });
@@ -377,35 +385,15 @@ class ExcalidrawView extends FileView {
     this.root.render(createElement(ExcalidrawCanvas, {
       key: file.path,
       initialData: scene,
-      excalidrawAPI: onApiReady,
-      detectScroll: false,
-      handleKeyboardGlobally: false,
-      aiEnabled: false,
-      UIOptions: {
-        canvasActions: {
-          clearCanvas: true,
-          changeViewBackgroundColor: true,
-          export: false,
-          loadScene: false,
-          saveToActiveFile: false,
-          saveAsImage: false,
-          toggleTheme: false
-        },
-        tools: { image: true }
-      },
-      generateIdForFile: (file: File): string => {
-        if (file.size > MAX_IMAGE_BYTES) {
-          throw new Error(`La imagen supera el límite de ${MAX_IMAGE_BYTES / 1024 / 1024} MB.`);
-        }
-        return crypto.randomUUID();
-      },
+      ownerDocument: container.ownerDocument,
+      onExcalidrawAPI: onApiReady,
       onPaste: (_data: unknown, event: ClipboardEvent | null): boolean => {
         const image = Array.from(event?.clipboardData?.files ?? []).find((file) => file.type.startsWith("image/"));
         if (image && image.size > MAX_IMAGE_BYTES) {
           new Notice(`La imagen supera el límite de ${MAX_IMAGE_BYTES / 1024 / 1024} MB y no se ha insertado.`);
-          return true;
+          return false;
         }
-        return false;
+        return true;
       },
       onChange: image ? undefined : (elements, appState, files): void => {
         this.queueSave(file, { elements, appState, files });
@@ -413,8 +401,8 @@ class ExcalidrawView extends FileView {
     }));
   }
 
-  private bindImageSaveButton(button: HTMLButtonElement, file: TFile, image: EditableImage, loadGeneration: number): (api: ExcalidrawImperativeAPI) => void {
-    let api: ExcalidrawImperativeAPI | undefined;
+  private bindImageSaveButton(button: HTMLButtonElement, file: TFile, image: EditableImage, loadGeneration: number): (api: ExcalidrawImperativeAPI | null) => void {
+    let api: ExcalidrawImperativeAPI | null = null;
     button.disabled = true;
     button.addEventListener("click", () => {
       if (!api || api.getAppState().isLoading || this.imageSave ||
@@ -429,7 +417,7 @@ class ExcalidrawView extends FileView {
     });
     return (readyApi) => {
       api = readyApi;
-      button.disabled = this.externalChangeDetected;
+      button.disabled = !api || this.externalChangeDetected;
     };
   }
 
