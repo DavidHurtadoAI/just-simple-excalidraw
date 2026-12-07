@@ -1,91 +1,119 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const projectDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const metadata = JSON.parse(await readFile(path.join(projectDirectory, "build-meta.json"), "utf8"));
-const packages = new Map();
+const supplementalDirectory = path.join(projectDirectory, "THIRD_PARTY_LICENSES");
+const noticeName = /^(?:licen[cs]e|copying|notice|copyright|ofl)(?:$|[. _-])/i;
 
-async function licenseFromPackage(packageRoot, packageJson) {
-  const metadataLicense = packageJson.license ?? packageJson.licenses;
-  if (metadataLicense) {
-    return typeof metadataLicense === "string" ? metadataLicense : JSON.stringify(metadataLicense);
-  }
-  for (const fileName of ["LICENSE", "license", "LICENSE.md", "license.md", "COPYING"]) {
-    try {
-      const text = await readFile(path.join(packageRoot, fileName), "utf8");
-      if (/MIT License/i.test(text)) {
-        return "MIT (declared in bundled license file)";
-      }
-      if (/Apache License, Version 2\.0/i.test(text)) {
-        return "Apache-2.0 (declared in bundled license file)";
-      }
-      if (/BSD 3-Clause License/i.test(text)) {
-        return "BSD-3-Clause (declared in bundled license file)";
-      }
-      return `See ${fileName} bundled with the package`;
-    } catch {
-      // Try the next conventional license filename.
-    }
-  }
-  return null;
+async function readNotice(file) {
+  return (await readFile(file, "utf8")).replace(/\r\n/g, "\n").trim();
 }
 
 function packageRootFromInput(input) {
-  const normalized = input.replaceAll("\\", "/");
+  const normalized = path.resolve(projectDirectory, input).replaceAll("\\", "/");
   const marker = "/node_modules/";
-  const markerIndex = normalized.lastIndexOf(marker);
-  if (markerIndex === -1) {
-    return null;
-  }
-  const root = normalized.slice(0, markerIndex + marker.length);
-  const segments = normalized.slice(markerIndex + marker.length).split("/");
-  const packageSegments = segments[0].startsWith("@") ? segments.slice(0, 2) : segments.slice(0, 1);
-  if (packageSegments.length === 0 || packageSegments.some((segment) => !segment)) {
-    return null;
-  }
-  return path.resolve(`${root}${packageSegments.join("/")}`);
+  const index = normalized.lastIndexOf(marker);
+  if (index === -1) return null;
+
+  const prefix = normalized.slice(0, index + marker.length);
+  const segments = normalized.slice(prefix.length).split("/");
+  const name = segments.slice(0, segments[0].startsWith("@") ? 2 : 1);
+  return path.resolve(prefix + name.join("/"));
 }
 
-for (const input of Object.keys(metadata.inputs)) {
-  const packageRoot = packageRootFromInput(input);
-  if (!packageRoot || packages.has(packageRoot)) {
-    continue;
+async function packageNotices(root, name) {
+  const entries = await readdir(root, { withFileTypes: true });
+  const files = entries.filter(entry => entry.isFile() && noticeName.test(entry.name))
+    .map(entry => path.join(root, entry.name)).sort();
+  if (files.length === 0 && name.startsWith("@radix-ui/")) {
+    files.push(path.join(projectDirectory, "node_modules", "radix-ui", "LICENSE"));
   }
-  const packageJson = JSON.parse(await readFile(path.join(packageRoot, "package.json"), "utf8"));
-  const license = await licenseFromPackage(packageRoot, packageJson);
-  if (!packageJson.name || !packageJson.version || !license) {
-    throw new Error(`Falta nombre, versión o licencia en ${packageRoot}.`);
+  if (files.length === 0 && name === "react-remove-scroll-bar") {
+    files.push(path.join(supplementalDirectory, "react-remove-scroll-bar.txt"));
   }
-  packages.set(packageRoot, {
-    name: packageJson.name,
-    version: packageJson.version,
-    license,
-    repository: typeof packageJson.repository === "string" ? packageJson.repository : packageJson.repository?.url,
-    homepage: packageJson.homepage
-  });
+  if (files.length === 0) throw new Error("Missing bundled license text for " + name);
+  return Promise.all(files.map(readNotice));
 }
 
-const sorted = [...packages.values()].sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
-const rows = sorted.map((pkg) => {
-  const link = pkg.homepage || pkg.repository?.replace(/^git\+/, "").replace(/\.git$/, "") || "";
-  const project = link ? `[${pkg.name}](${link})` : pkg.name;
-  return `| ${project} | ${pkg.version} | ${pkg.license} |`;
+const packageRoots = new Set();
+for (const output of Object.values(metadata.outputs)) {
+  for (const [input, item] of Object.entries(output.inputs)) {
+    const root = item.bytesInOutput && packageRootFromInput(input);
+    if (root) packageRoots.add(root);
+  }
+}
+
+const packages = await Promise.all([...packageRoots].map(async root => {
+  const pkg = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
+  const notices = await packageNotices(root, pkg.name);
+  const license = pkg.license ?? pkg.licenses;
+  const url = pkg.homepage || (typeof pkg.repository === "string" ? pkg.repository : pkg.repository?.url);
+  return {
+    name: pkg.name,
+    version: pkg.version,
+    license: typeof license === "string" ? license : license ? JSON.stringify(license) : "See license text below",
+    url: url?.replace(/^git\+/, "").replace(/\.git$/, ""),
+    notices
+  };
+}));
+
+// Excalidraw's published editor already contains the font subsetter. The
+// Excalifont asset is embedded separately by copy-assets.mjs.
+packages.push(
+  {
+    name: "Excalifont",
+    version: "1.000 (Latin subset)",
+    license: "OFL-1.1",
+    url: "https://plus.excalidraw.com/excalifont",
+    notices: [await readNotice(path.join(supplementalDirectory, "Excalifont.txt"))]
+  },
+  {
+    name: "HarfBuzz and harfbuzzjs",
+    version: "harfbuzzjs 0.3.6",
+    license: "Old MIT, MIT, Apache-2.0",
+    url: "https://github.com/harfbuzz/harfbuzzjs/tree/v0.3.6",
+    notices: await Promise.all(["HarfBuzz.txt", "harfbuzzjs.txt", "Apache-2.0.txt"]
+      .map(file => readNotice(path.join(supplementalDirectory, file))))
+  }
+);
+packages.sort((a, b) => {
+  const left = a.name + "@" + a.version;
+  const right = b.name + "@" + b.version;
+  return left < right ? -1 : Number(left > right);
 });
+
+const notices = new Map();
+for (const pkg of packages) {
+  for (const text of new Set(pkg.notices)) {
+    if (!text) throw new Error("Empty license text for " + pkg.name);
+    if (!notices.has(text)) notices.set(text, []);
+    notices.get(text).push(pkg.name + " " + pkg.version);
+  }
+}
+
+const rows = packages.map(pkg => {
+  const project = pkg.url ? "[" + pkg.name + "](" + pkg.url + ")" : pkg.name;
+  return "| " + project + " | " + pkg.version + " | " + pkg.license + " |";
+});
+const licenseSections = [...notices].flatMap(([text, projects]) => [
+  "", "### " + projects.join(", "), "", "~~~~text", text, "~~~~"
+]);
 const notice = [
   "# Third-party notices",
   "",
-  "Just Simple Excalidraw bundles the runtime projects listed below. Their respective",
-  "licenses apply to their code and assets. This file is generated from the production",
-  "bundle metadata; do not edit it manually.",
+  "Just Simple Excalidraw bundles the software and assets listed below.",
+  "This file is generated from the production build and the upstream license texts.",
   "",
   "| Project | Version | License |",
-  "| --- | ---: | --- |",
+  "| --- | --- | --- |",
   ...rows,
   "",
-  "Excalidraw is an independent open-source project. This plugin is not affiliated with",
-  "or endorsed by Excalidraw."
+  "## License texts",
+  ...licenseSections,
+  ""
 ].join("\n");
 
-await writeFile(path.join(projectDirectory, "THIRD_PARTY_NOTICES.md"), `${notice}\n`, "utf8");
-console.log(`Avisos de terceros generados para ${sorted.length} paquetes del bundle.`);
+await writeFile(path.join(projectDirectory, "THIRD_PARTY_NOTICES.md"), notice, "utf8");
+console.log("Third-party licenses collected for " + packages.length + " bundled projects and assets.");

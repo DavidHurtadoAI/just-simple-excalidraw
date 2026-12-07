@@ -27,18 +27,18 @@ export async function exportEditableImage(library: Library, mime: ImageMime, sce
   files: BinaryFiles;
 }): Promise<ArrayBuffer> {
   requireEmbeddedFiles(scene.files);
-  const options = {
-    elements: scene.elements,
+  const data = {
+    elements: library.getNonDeletedElements(scene.elements),
     files: scene.files,
-    appState: { viewBackgroundColor: scene.backgroundColor, exportEmbedScene: true }
+    appState: { viewBackgroundColor: scene.backgroundColor }
   };
   let image: Blob;
   if (mime === "image/svg+xml") {
-    const svg = await library.exportToSvg({ ...options, renderEmbeddables: false });
+    const svg = await library.exportScene({ type: "svg", data, config: { embedScene: true, renderEmbeddables: false } });
     image = new Blob([new XMLSerializer().serializeToString(svg)], { type: mime });
   } else {
     // Stay within the 16-megapixel canvas limit on mobile browsers.
-    image = await library.exportToBlob({ ...options, mimeType: mime, maxWidthOrHeight: 4096 });
+    image = await library.exportScene({ type: "png", data, config: { embedScene: true, maxWidthOrHeight: 4096 } });
   }
   // Excalidraw can return an SVG even when writing its scene metadata fails.
   await library.loadFromBlob(image, null, null);

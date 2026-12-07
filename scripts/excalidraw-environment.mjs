@@ -1,4 +1,4 @@
-// Excalidraw 0.18.1 ships its web application's environment in the editor
+// Excalidraw ships its web application's environment in the editor
 // package. The local editor never reads the Firebase configuration.
 export function removeUnusedFirebaseConfig(contents) {
   const field = /\bVITE_APP_FIREBASE_CONFIG\s*:\s*'(?:\\.|[^'\\])*'\s*,/g;

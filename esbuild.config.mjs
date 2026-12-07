@@ -5,11 +5,9 @@ import { builtinModules } from "node:module";
 import { fileURLToPath } from "node:url";
 import { readFile, writeFile } from "node:fs/promises";
 import { removeUnusedFirebaseConfig } from "./scripts/excalidraw-environment.mjs";
-import { patchCustomFontRegistry } from "./scripts/custom-font-registry.mjs";
 
 const production = process.argv[2] === "production";
 const projectDirectory = path.dirname(fileURLToPath(import.meta.url));
-const excalidrawProductionEntry = path.join(projectDirectory, "node_modules", "@excalidraw", "excalidraw", "dist", "prod", "index.js");
 const dynamicErrorConstructor = `function fA(A,g){return A=VA(A),new Function("body",\`return function \${A}() {
     "use strict";    return body.apply(this, arguments);
 };
@@ -22,22 +20,18 @@ const context = await esbuild.context({
   absWorkingDir: projectDirectory,
   entryPoints: [path.join(projectDirectory, "main.ts")],
   bundle: true,
-  alias: {
-    "@excalidraw/excalidraw": excalidrawProductionEntry,
-    "@excalidraw/mermaid-to-excalidraw": path.join(projectDirectory, "src", "mermaid-disabled.ts")
-  },
+  conditions: ["production"],
+  // The host loads a single CommonJS file. Excalidraw falls back to running the
+  // minimap and font subsetting on the main thread without a module worker URL.
+  define: { "import.meta.url": "undefined" },
   plugins: [{
-    name: "remove-excalidraw-dynamic-error-constructor",
+    name: "adapt-excalidraw-for-obsidian",
     setup(build) {
-      build.onLoad({ filter: /chunk-K2UTITRG\.js$/ }, async args => ({
-        contents: patchCustomFontRegistry(await readFile(args.path, 'utf8')),
-        loader: 'js'
-      }));
-      build.onLoad({ filter: /chunk-ZUYEQ4TG\.js$/ }, async (args) => ({
+      build.onLoad({ filter: /[\\/]excalidraw[\\/]dist[\\/]prod[\\/]chunk-A66AFZZU\.js$/ }, async (args) => ({
         contents: removeUnusedFirebaseConfig(await readFile(args.path, "utf8")),
         loader: "js"
       }));
-      build.onLoad({ filter: /chunk-EIO257PC\.js$/ }, async (args) => {
+      build.onLoad({ filter: /[\\/]excalidraw[\\/]dist[\\/]prod[\\/]chunk-TLUEWKHD\.js$/ }, async (args) => {
         const contents = await readFile(args.path, "utf8");
         if (!contents.includes(dynamicErrorConstructor) || !dynamicDynCallInvoker.test(contents)) {
           throw new Error("An expected Excalidraw dynamic constructor was not found.");

@@ -48,13 +48,13 @@ const mocks = {
 };
 const bundle = await build({
   absWorkingDir: projectDirectory, entryPoints: [resolve(projectDirectory, "main.ts")],
-  banner: { js: "let __JSE_APPLY_CUSTOM_FONT__ = () => {};" }, bundle: true, format: "esm", platform: "node", write: false,
+  bundle: true, format: "esm", platform: "node", write: false,
   plugins: [{ name: "theme-runtime", setup(builder) {
     builder.onResolve({ filter: /.*/ }, args => args.path in mocks ? { path: args.path, namespace: "mock" } : undefined);
     builder.onLoad({ filter: /.*/, namespace: "mock" }, args => ({ contents: mocks[args.path], loader: "js" }));
   } }]
 });
-globalThis.document = { body: { classList: { contains: name => name === "theme-dark" && globalThis.__themeDark } } };
+globalThis.activeDocument = { body: { classList: { contains: name => name === "theme-dark" && globalThis.__themeDark } } };
 globalThis.window = globalThis;
 let connected = 0;
 globalThis.MutationObserver = class {

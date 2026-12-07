@@ -1,10 +1,5 @@
-interface RegisteredFontFace {
-  urls: (URL | string)[];
-  fontFace: FontFace;
-}
-interface RegisteredFont { metadata: unknown; fontFaces: RegisteredFontFace[] }
-/** Private bundle hook, inserted before any upstream module initialization. */
-declare let __JSE_APPLY_CUSTOM_FONT__: (registry: Map<number, RegisteredFont>) => void;
+import type { Fonts, FontFamily } from "@excalidraw/excalidraw";
+import type { ExcalidrawFontFace } from "@excalidraw/excalidraw/fonts/ExcalidrawFontFace";
 
 export const MAX_FONT_BYTES = 2 * 1024 * 1024;
 
@@ -20,18 +15,23 @@ export function fontMime(path: string, bytes: ArrayBuffer): string {
   throw new Error("Choose a valid WOFF2, WOFF, TTF or OTF font file inside this vault.");
 }
 
-export function setCustomFont(dataURI: string | undefined, loadedFace?: FontFace): void {
-  __JSE_APPLY_CUSTOM_FONT__ = registry => {
-    if (!dataURI) return;
-    const current = registry.get(5);
-    if (!current?.fontFaces.length || current.fontFaces[0].urls.includes(dataURI)) return;
-    const Font = current.fontFaces[0].constructor as new (family: string, uri: string, descriptors: FontFaceDescriptors) => RegisteredFontFace;
-    const replacement = new Font('Excalifont', dataURI, { unicodeRange: 'U+0-10FFFF' });
-    for (const face of current.fontFaces) document.fonts.delete(face.fontFace);
-    if (loadedFace) {
-      replacement.fontFace = loadedFace;
-      document.fonts.add(loadedFace);
-    }
-    registry.set(5, { ...current, fontFaces: [replacement] });
+export async function setCustomFont(
+  registry: typeof Fonts.registered, family: FontFamily, dataURI: string, fontSet: FontFaceSet
+): Promise<() => void> {
+  const current = registry.get(family);
+  const original = current?.fontFaces[0];
+  if (!current || !original) throw new Error("Excalifont is not registered.");
+
+  // Keep the built-in family ID so existing drawings still use this setting.
+  const Font = original.constructor as typeof ExcalidrawFontFace;
+  const replacement = new Font(original.family, dataURI, { unicodeRange: 'U+0-10FFFF' }, original.cssFamily);
+  const loadedFace = await replacement.fontFace.load();
+  const active = { ...current, fontFaces: [replacement] };
+  for (const face of current.fontFaces) fontSet.delete(face.fontFace);
+  fontSet.add(loadedFace);
+  registry.set(family, active);
+  return () => {
+    fontSet.delete(loadedFace);
+    if (registry.get(family) === active) registry.set(family, current);
   };
 }
