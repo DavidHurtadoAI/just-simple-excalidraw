@@ -17,7 +17,7 @@
     "check": "npm test && npm run build && node scripts/test-custom-font.mjs && npm run audit:release"
   },
   "dependencies": {
-    "@excalidraw/excalidraw": "0.18.0-4ad1c82",
+    "@excalidraw/excalidraw": "0.18.1",
     "react": "18.3.1",
     "react-dom": "18.3.1"
   },
